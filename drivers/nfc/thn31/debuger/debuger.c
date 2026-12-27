@@ -16,9 +16,15 @@ uint8_t tms_log_level = LOG_LEVEL_INFO;
 /*********** PART1: Function Area ***********/
 void tms_buffer_dump(const char *tag, const uint8_t *src, int16_t len)
 {
-    uint16_t buf_len = (len > DEBUGER_DUMP_CHUNK_SIZE) ? DEBUGER_DUMP_CHUNK_SIZE : len;
+    uint16_t buf_len;
     uint16_t index = 0;
     uint16_t i;
+
+    if (!src || len <= 0) {
+        return;
+    }
+
+    buf_len = (len > DEBUGER_DUMP_CHUNK_SIZE) ? DEBUGER_DUMP_CHUNK_SIZE : (uint16_t)len;
 
     if (tms_log_level < LOG_LEVEL_DUMP) {
         TMS_DEBUG("%s[%d] bytes", tag, len);
@@ -33,7 +39,7 @@ void tms_buffer_dump(const char *tag, const uint8_t *src, int16_t len)
 
             TMS_DEBUG("%s[%d] %s\n", tag, buf_len, buf);
             len = len - buf_len;
-            buf_len = (len > DEBUGER_DUMP_CHUNK_SIZE) ? DEBUGER_DUMP_CHUNK_SIZE : len;
+            buf_len = (len > DEBUGER_DUMP_CHUNK_SIZE) ? DEBUGER_DUMP_CHUNK_SIZE : (uint16_t)len;
         } while (len > 0);
     }
 }

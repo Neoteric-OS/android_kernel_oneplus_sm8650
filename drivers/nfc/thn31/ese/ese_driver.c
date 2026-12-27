@@ -38,29 +38,33 @@ static int ese_set_power(struct ese_info *ese, unsigned long arg)
 
 static int ese_spi_clk_control(struct ese_info *ese, unsigned long arg)
 {
-    int ret = SUCCESS;
-    struct mtk_spi *mt_spi = spi_master_get_devdata(ese->client->master);
-
     TMS_DEBUG("arg = %lu\n", arg);
 
+#if IS_ENABLED(CONFIG_SPI_MT65XX)
+    {
+        struct mtk_spi *mt_spi = spi_master_get_devdata(ese->client->master);
+
+        switch (arg) {
+        case ON:
+            return clk_prepare_enable(mt_spi->spi_clk);
+        case OFF:
+            clk_disable_unprepare(mt_spi->spi_clk);
+            return SUCCESS;
+        default:
+            TMS_ERR("Bad control arg %lu\n", arg);
+            return -ENOIOCTLCMD;
+        }
+    }
+#else
     switch (arg) {
     case ON:
-        //mt_spi_enable_master_clk(ese->client);
-        ret = clk_prepare_enable(mt_spi->spi_clk);
-        break;
-
     case OFF:
-        //mt_spi_disable_master_clk(ese->client);
-        clk_disable_unprepare(mt_spi->spi_clk);
-        break;
-
+        return SUCCESS;
     default:
         TMS_ERR("Bad control arg %lu\n", arg);
-        ret = -ENOIOCTLCMD;
-        break;
+        return -ENOIOCTLCMD;
     }
-
-    return ret;
+#endif
 }
 
 /*********** PART2: Operation Function Area ***********/

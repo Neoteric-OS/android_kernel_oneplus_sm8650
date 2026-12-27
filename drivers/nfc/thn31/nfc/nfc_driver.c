@@ -45,13 +45,15 @@ static int i2c_master_block_recv(struct nfc_info *nfc, uint8_t *buf, size_t coun
                                                            msecs_to_jiffies(timeout));
 
                     if (ret <= 0) {
+                        nfc_disable_irq(nfc);
                         TMS_ERR("Wakeup of read work queue timeout\n");
-                        return -ETIMEDOUT;
+                        return ret < 0 ? ret : -ETIMEDOUT;
                     }
                 } else {
                     ret = wait_event_interruptible(nfc->read_wq, !nfc->irq_enable);
 
                     if (ret) {
+                        nfc_disable_irq(nfc);
                         TMS_ERR("Wakeup of read work queue failed\n");
                         return ret;
                     }
@@ -223,7 +225,7 @@ ssize_t nfc_device_read(struct file *file, char __user *buf, size_t count,
         return -ENODEV;
     }
 
-    if (count > 0 && count < MAX_BUFFER_SIZE) {
+    if (count > 0 && count <= MAX_BUFFER_SIZE) {
     } else if (count > MAX_BUFFER_SIZE) {
         TMS_WARN("The read bytes[%zu] exceeded the buffer max size, count = %d\n",
                  count, MAX_BUFFER_SIZE);
@@ -266,7 +268,8 @@ ssize_t nfc_device_read(struct file *file, char __user *buf, size_t count,
 
     if (need2byte) {
         --count;
-        --ret;
+        if (ret > 0)
+            --ret;
     }
 
     if (ret != count) {
@@ -312,7 +315,7 @@ static ssize_t nfc_device_write(struct file *file, const char __user *buf,
         return -ENODEV;
     }
 
-    if (count > 0 && count < MAX_BUFFER_SIZE) {
+    if (count > 0 && count <= MAX_BUFFER_SIZE) {
     } else if (count > MAX_BUFFER_SIZE) {
         TMS_WARN("The write bytes[%zu] exceeded the buffer max size, count = %d\n",
                  count, MAX_BUFFER_SIZE);
@@ -578,14 +581,14 @@ void nfc_device_remove(struct i2c_client *client)
 
     nfc->tms->ven_enable = false;
     device_init_wakeup(nfc->i2c_dev, false);
+    if (nfc->tms->unregiste_device) {
+        nfc->tms->unregiste_device(&nfc->dev);
+    }
     devm_free_irq(nfc->i2c_dev, nfc->client->irq, nfc);
     mutex_destroy(&nfc->read_mutex);
     mutex_destroy(&nfc->write_mutex);
     mutex_destroy(&nfc->open_dev_mutex);
     nfc_gpio_release(nfc);
-    if (nfc->tms->unregiste_device) {
-        nfc->tms->unregiste_device(&nfc->dev);
-    }
     nfc_data_free(&client->dev, nfc);
     i2c_set_clientdata(client, NULL);
 #if LINUX_VERSION_CODE < KERNEL_VERSION(6,1,0)

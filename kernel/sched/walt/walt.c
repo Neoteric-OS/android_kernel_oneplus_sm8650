@@ -3242,6 +3242,7 @@ static void find_cache_siblings(void)
 			continue;
 
 		cpu_l2_cache_node = of_parse_phandle(cpu_dev, "next-level-cache", 0);
+		of_node_put(cpu_dev);
 		if (!cpu_l2_cache_node)
 			continue;
 
@@ -3254,14 +3255,18 @@ static void find_cache_siblings(void)
 				continue;
 
 			cpu_l2_cache_node2 = of_parse_phandle(cpu_dev2, "next-level-cache", 0);
+			of_node_put(cpu_dev2);
 			if (!cpu_l2_cache_node2)
 				continue;
 
 			if (cpu_l2_cache_node == cpu_l2_cache_node2) {
 				cpu_l2_sibling[cpu] = cpu2;
+				of_node_put(cpu_l2_cache_node2);
 				break;
 			}
+			of_node_put(cpu_l2_cache_node2);
 		}
+		of_node_put(cpu_l2_cache_node);
 	}
 }
 

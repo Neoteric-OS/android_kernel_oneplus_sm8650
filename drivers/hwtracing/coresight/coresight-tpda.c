@@ -795,8 +795,8 @@ static int tpda_probe(struct amba_device *adev, const struct amba_id *id)
 	}
 
 	drvdata->base = devm_ioremap_resource(dev, &adev->res);
-	if (!drvdata->base)
-		return -ENOMEM;
+	if (IS_ERR(drvdata->base))
+		return PTR_ERR(drvdata->base);
 
 	mutex_init(&drvdata->lock);
 

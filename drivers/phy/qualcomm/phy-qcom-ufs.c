@@ -328,7 +328,7 @@ static int ufs_qcom_phy_init_vreg(struct device *dev,
 
 	if (dev->of_node) {
 		snprintf(prop_name, MAX_PROP_NAME, "%s-supply", name);
-		if (!of_parse_phandle(dev->of_node, prop_name, 0)) {
+		if (!of_find_property(dev->of_node, prop_name, NULL)) {
 			dev_dbg(dev, "No vreg data found for %s\n", prop_name);
 			return -ENODATA;
 		}

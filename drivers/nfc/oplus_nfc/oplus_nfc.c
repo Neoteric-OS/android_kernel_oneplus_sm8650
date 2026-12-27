@@ -176,7 +176,7 @@ static int single_nfc_probe(struct platform_device *pdev)
 
 error_init:
     pr_err("%s error_init", __func__);
-    remove_proc_entry("oplus_nfc", NULL);
+    remove_proc_subtree("oplus_nfc", NULL);
     return -ENOENT;
 }
 
@@ -256,7 +256,7 @@ static int create_chipset_file_and_symlinks(struct id_entry entry)
 
       return 0;
     error_process:
-      remove_proc_entry("oplus_nfc", NULL);
+      remove_proc_subtree("oplus_nfc", NULL);
       return -ENOENT;
 }
 
@@ -376,7 +376,7 @@ static int oplus_nfc_probe(struct platform_device *pdev)
 
 static int oplus_nfc_remove(struct platform_device *pdev)
 {
-    remove_proc_entry("oplus_nfc", NULL);
+    remove_proc_subtree("oplus_nfc", NULL);
     return 0;
 }
 

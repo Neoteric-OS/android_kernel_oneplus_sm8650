@@ -96,11 +96,18 @@ static int aw37004_read(struct aw37004_regulator *fan_reg, uint32_t reg, uint32_
 {
 	int rc = 0;
 	struct regmap    *regmap = fan_reg->chip_data->regmap;
-	if(regmap != NULL){
-		rc = regmap_bulk_read(regmap, reg, val, count);
+	if (regmap != NULL) {
+		if (count == 1) {
+			unsigned int tmp = 0;
+
+			rc = regmap_read(regmap, reg, &tmp);
+			if (!rc)
+				*val = tmp;
+		} else {
+			rc = regmap_bulk_read(regmap, reg, val, count);
+		}
 		if (rc < 0)
 			LDO_LOGE(fan_reg,"regmap failed to read 0x%04x\n", reg);
-
 	}
 	LDO_LOGV(fan_reg,"read 0x%02x value 0x%04x with count %d\n",  reg, *val,count);
 	return rc;
@@ -111,8 +118,11 @@ static int aw37004_write(struct aw37004_regulator *fan_reg, uint32_t reg, uint32
 	int rc = 0;
 	struct regmap *regmap = fan_reg->chip_data->regmap;
 	LDO_LOGV(fan_reg,"Writing 0x%02x to 0x%04x with count %d\n", *val, reg, count);
-	if(regmap != NULL){
-		rc = regmap_bulk_write(regmap, reg, val, count);
+	if (regmap != NULL) {
+		if (count == 1)
+			rc = regmap_write(regmap, reg, *val);
+		else
+			rc = regmap_bulk_write(regmap, reg, val, count);
 		if (rc < 0)
 			LDO_LOGE(fan_reg,"regmap failed to write 0x%04x\n", reg);
 	}
@@ -128,14 +138,11 @@ static int aw37004_masked_write(struct aw37004_regulator *fan_reg, uint32_t reg,
 
 	rc = aw37004_read(fan_reg , reg , &oldValue , 1);
 
-	if(rc < 0){
+	if (rc < 0) {
 		LDO_LOGE(fan_reg,"failed read");
-
-	}else{
-		writeValue = (~mask) &  oldValue;
-		writeValue = val | writeValue;
-
+		return rc;
 	}
+	writeValue = (oldValue & ~mask) | (val & mask);
 	rc = aw37004_write(fan_reg,reg,&writeValue,1);
 	if (rc < 0)
 		LDO_LOGE(fan_reg,"failed to write 0x%02x to 0x%04x with mask 0x%02x\n", val, reg, mask);
@@ -190,7 +197,7 @@ static struct attribute_group aw37004_attribute_group = {
 static int _aw37004_regulator_get_voltage(struct regulator_dev *rdev)
 {
 	struct aw37004_regulator *fan_reg = rdev_get_drvdata(rdev);
-	u32 vset;
+	u32 vset = 0;
 	int rc;
 	int uv;
 
@@ -202,7 +209,7 @@ static int _aw37004_regulator_get_voltage(struct regulator_dev *rdev)
 	}
 
 	if (vset == 0) {
-		uv = reg_data[fan_reg->offset].default_mv;
+		uv = reg_data[fan_reg->offset].default_mv * 1000;
 	} else {
 		LDO_LOGV(fan_reg, "voltage read [%x]\n", vset);
 		if (fan_reg->offset == 0 || fan_reg->offset == 1)
@@ -226,10 +233,19 @@ static int aw37004_write_voltage(struct aw37004_regulator* fan_reg, int min_uv,
 		return -EINVAL;
 	}
 
-	if (fan_reg->offset == 0 || fan_reg->offset == 1)
-		vset =  DIV_ROUND_UP(min_uv - VSET_BASE_DVDD *1000, VSET_STEP_UV_DVDD);
-	else
-		vset =  DIV_ROUND_UP(min_uv - VSET_BASE_AVDD *1000, VSET_STEP_UV_AVDD);
+	{
+		int base_uv = (fan_reg->offset == 0 || fan_reg->offset == 1) ?
+			VSET_BASE_DVDD * 1000 : VSET_BASE_AVDD * 1000;
+		int step_uv = (fan_reg->offset == 0 || fan_reg->offset == 1) ?
+			VSET_STEP_UV_DVDD : VSET_STEP_UV_AVDD;
+
+		if (min_uv < base_uv) {
+			LDO_LOGE(fan_reg, "requested voltage %d below base %d\n",
+				min_uv, base_uv);
+			return -EINVAL;
+		}
+		vset = DIV_ROUND_UP(min_uv - base_uv, step_uv);
+	}
 
 	rc = aw37004_write(fan_reg, LDO_VSET_REG(fan_reg->offset),&vset, 1);
 	if (rc < 0) {
@@ -244,12 +260,17 @@ static int aw37004_write_voltage(struct aw37004_regulator* fan_reg, int min_uv,
 static int aw37004_regulator_enable(struct regulator_dev *rdev)
 {
 	struct aw37004_regulator *fan_reg = rdev_get_drvdata(rdev);
-	int rc,reg,uv;
+	int rc, uv;
+	u32 reg = 0;
 
 	aw37004_write_voltage(fan_reg,fan_reg->cur_vol_min,fan_reg->cur_vol_max);
 	mutex_lock(&fan_reg->chip_data->lock);
 	rc = aw37004_masked_write(fan_reg,AW37004_REG_ENABLE,
 		(1u<<fan_reg->offset), (1u<<fan_reg->offset));
+	if (!rc) {
+		fan_reg->cur_enable_status = 1;
+		fan_reg->chip_data->ldo_status |= (1u << fan_reg->offset);
+	}
 	mutex_unlock(&fan_reg->chip_data->lock);
 	if (rc < 0) {
 		LDO_LOGE(fan_reg, "failed to enable regulator rc=%d\n", rc);
@@ -259,8 +280,6 @@ static int aw37004_regulator_enable(struct regulator_dev *rdev)
 	if(rc < 0)
 		LDO_LOGE(fan_reg,"faild read reg,rc= %d",rc);
 	uv = _aw37004_regulator_get_voltage(rdev);
-	fan_reg->cur_enable_status = 1;
-	fan_reg->chip_data->ldo_status = fan_reg->chip_data->ldo_status | (1u<<fan_reg->offset);
 
 	LDO_LOGI(fan_reg, "regulator enable reg 0x%x uv %d\n",reg,uv);
 	return 0;
@@ -273,14 +292,16 @@ static int aw37004_regulator_disable(struct regulator_dev *rdev)
 	mutex_lock(&fan_reg->chip_data->lock);
 	rc = aw37004_masked_write(fan_reg,AW37004_REG_ENABLE,
 		1u<<fan_reg->offset, 0);
+	if (!rc) {
+		fan_reg->cur_enable_status = 0;
+		fan_reg->chip_data->ldo_status &= ~(1u << fan_reg->offset);
+	}
 	mutex_unlock(&fan_reg->chip_data->lock);
 	if (rc < 0) {
 		LDO_LOGE(fan_reg,
 			"failed to disable regulator rc=%d\n", rc);
 		return rc;
 	}
-	fan_reg->cur_enable_status = 0;
-	fan_reg->chip_data->ldo_status = fan_reg->chip_data->ldo_status & ~(1u<<fan_reg->offset);
 
 	LDO_LOGI(fan_reg, "regulator disabled\n");
 	return 0;
@@ -340,9 +361,9 @@ static int aw37004_register_ldo(struct aw37004_regulator *aw37004_reg,
 	}
 
 	rc = of_property_read_u16(reg_node, "offset", &aw37004_reg->offset);
-	if (rc < 0) {
-		LOGE("%s:failed to get regulator offset rc = %d\n", name, rc);
-		return rc;
+	if (rc < 0 || aw37004_reg->offset >= AW37004_MAX_LDO) {
+		LOGE("%s:invalid regulator offset %u rc = %d\n", name, aw37004_reg->offset, rc);
+		return rc < 0 ? rc : -EINVAL;
 	}
 
 	//assign default value defined in code.
@@ -493,6 +514,7 @@ static int aw37004_regulator_probe(struct i2c_client *client)
 	rc = aw37004_parse_regulator(chip_data);
 	if (rc < 0) {
 		LOGE("aw37004 failed to parse device tree rc=%d\n", rc);
+		return rc;
 	}
 	rc = sysfs_create_group(&client->dev.kobj,
 					   &aw37004_attribute_group);

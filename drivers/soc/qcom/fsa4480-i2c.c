@@ -49,11 +49,7 @@
 #define FSA4480_DIO4483_MAX 0x30
 #endif /* OPLUS_ARCH_EXTENDS */
 
-#ifdef OPLUS_ARCH_EXTENDS
-/* Add for log */
-#undef dev_dbg
-#define dev_dbg dev_info
-#endif /* OPLUS_ARCH_EXTENDS */
+/* Keep dev_dbg quiet to avoid logspam */
 
 #ifdef OPLUS_ARCH_EXTENDS
 /* Add DIO4480 support */
