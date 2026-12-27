@@ -1499,6 +1499,7 @@ static void msm_pcie_config_l1ss_enable_all(struct msm_pcie_dev_t *dev);
 static void msm_pcie_check_l1ss_support_all(struct msm_pcie_dev_t *dev);
 
 static void msm_pcie_config_link_pm(struct msm_pcie_dev_t *dev, bool enable);
+static void msm_pcie_sync_aspm_state_all(struct msm_pcie_dev_t *dev);
 static int msm_pcie_set_link_width(struct msm_pcie_dev_t *pcie_dev,
 				   u16 target_link_width);
 
@@ -2669,18 +2670,21 @@ static ssize_t aspm_stat_show(struct device *dev,
 				pcie_dev->rc_idx);
 	}
 
-	mutex_unlock(&pcie_dev->aspm_lock);
-	return scnprintf(buf, PAGE_SIZE,
-			"PCIe: RC%d: L0s: %u L1: %u L1.1: %u L1.2: %u\n",
-			pcie_dev->rc_idx,
-			readl_relaxed(pcie_dev->mhi +
-				PCIE20_PARF_DEBUG_CNT_IN_L0S),
-			readl_relaxed(pcie_dev->mhi +
-				PCIE20_PARF_DEBUG_CNT_IN_L1),
-			readl_relaxed(pcie_dev->mhi +
-				PCIE20_PARF_DEBUG_CNT_IN_L1SUB_L1),
-			readl_relaxed(pcie_dev->mhi +
-				PCIE20_PARF_DEBUG_CNT_IN_L1SUB_L2));
+	{
+		u32 l0s = readl_relaxed(pcie_dev->mhi +
+					PCIE20_PARF_DEBUG_CNT_IN_L0S);
+		u32 l1 = readl_relaxed(pcie_dev->mhi +
+				       PCIE20_PARF_DEBUG_CNT_IN_L1);
+		u32 l1_1 = readl_relaxed(pcie_dev->mhi +
+					 PCIE20_PARF_DEBUG_CNT_IN_L1SUB_L1);
+		u32 l1_2 = readl_relaxed(pcie_dev->mhi +
+					 PCIE20_PARF_DEBUG_CNT_IN_L1SUB_L2);
+
+		mutex_unlock(&pcie_dev->aspm_lock);
+		return scnprintf(buf, PAGE_SIZE,
+				"PCIe: RC%d: L0s: %u L1: %u L1.1: %u L1.2: %u\n",
+				pcie_dev->rc_idx, l0s, l1, l1_1, l1_2);
+	}
 }
 static DEVICE_ATTR_RO(aspm_stat);
 
@@ -3686,6 +3690,7 @@ static int msm_pcie_oper_conf(struct pci_bus *bus, u32 devfn, int oper,
 	bool rc = false;
 	u32 rc_idx;
 	int rv = 0;
+	unsigned long flags;
 
 	dev = PCIE_BUS_PRIV_DATA(bus);
 
@@ -3699,7 +3704,7 @@ static int msm_pcie_oper_conf(struct pci_bus *bus, u32 devfn, int oper,
 	rc_idx = dev->rc_idx;
 	rc = (bus->number == 0);
 
-	spin_lock_irqsave(&dev->cfg_lock, dev->irqsave_flags);
+	spin_lock_irqsave(&dev->cfg_lock, flags);
 
 	if (!dev->cfg_access) {
 		PCIE_DBG3(dev,
@@ -3781,7 +3786,7 @@ static int msm_pcie_oper_conf(struct pci_bus *bus, u32 devfn, int oper,
 	}
 
 unlock:
-	spin_unlock_irqrestore(&dev->cfg_lock, dev->irqsave_flags);
+	spin_unlock_irqrestore(&dev->cfg_lock, flags);
 out:
 	return rv;
 }
@@ -4348,8 +4353,9 @@ out:
 	return rc;
 err:
 	if (dev->gdsc_core) {
-		rc = regulator_disable(dev->gdsc_core);
-		if (rc)
+		int dis_rc = regulator_disable(dev->gdsc_core);
+
+		if (dis_rc)
 			PCIE_ERR(dev,
 			"PCIe: fail to disable GDSC-CORE for RC%d (%s)\n",
 					dev->rc_idx, dev->pdev->name);
@@ -4631,6 +4637,8 @@ static int msm_pcie_clk_init(struct msm_pcie_dev_t *dev)
 		/* switch pipe clock mux to xo before turning off gdsc-core */
 		if (dev->pipe_clk_mux && dev->ref_clk_src)
 			clk_set_parent(dev->pipe_clk_mux, dev->ref_clk_src);
+
+		msm_pcie_icc_vote(dev, 0, 0, false);
 	}
 
 	PCIE_DBG(dev, "RC%d: exit\n", dev->rc_idx);
@@ -6579,8 +6587,10 @@ static int msm_pcie_enable(struct msm_pcie_dev_t *dev)
 	ret = msm_pcie_core_phy_reset(dev);
 	/* ensure that changes propagated to the hardware */
 	wmb();
-	if (ret)
+	if (ret) {
+		msm_pcie_disable_cesta(dev);
 		goto reset_fail;
+	}
 
 	/* Configure clkreq, l1ss sleep timeout access to CESTA */
 	if (dev->pcie_parf_cesta_config)
@@ -6948,6 +6958,7 @@ int msm_pcie_enumerate(u32 rc_idx)
 
 	msm_pcie_check_l1ss_support_all(dev);
 	msm_pcie_config_link_pm(dev, true);
+	msm_pcie_sync_aspm_state_all(dev);
 
 	pci_save_state(pcidev);
 	dev->default_state = pci_store_saved_state(pcidev);
@@ -7412,6 +7423,7 @@ static void msm_handle_error_source(struct pci_dev *dev,
 	int aer = dev->aer_cap;
 	struct msm_pcie_dev_t *rdev = info->rdev;
 	u32 status, sev;
+	unsigned long flags;
 
 	if (!rdev->aer_dump && !rdev->suspending &&
 		rdev->link_status == MSM_PCIE_LINK_ENABLED) {
@@ -7423,12 +7435,12 @@ static void msm_handle_error_source(struct pci_dev *dev,
 			goto skip;
 
 		/* Disable dumping PCIe registers when we are in DRV suspend */
-		spin_lock_irqsave(&rdev->cfg_lock, rdev->irqsave_flags);
+		spin_lock_irqsave(&rdev->cfg_lock, flags);
 		if (!rdev->cfg_access) {
 			PCIE_DBG2(rdev,
 				"PCIe: RC%d is currently in drv suspend.\n",
 				rdev->rc_idx);
-			spin_unlock_irqrestore(&rdev->cfg_lock, rdev->irqsave_flags);
+			spin_unlock_irqrestore(&rdev->cfg_lock, flags);
 			return;
 		}
 		pcie_parf_dump(rdev);
@@ -7436,7 +7448,7 @@ static void msm_handle_error_source(struct pci_dev *dev,
 		pcie_phy_dump(rdev);
 		pcie_sm_dump(rdev);
 		pcie_crm_dump(rdev);
-		spin_unlock_irqrestore(&rdev->cfg_lock, rdev->irqsave_flags);
+		spin_unlock_irqrestore(&rdev->cfg_lock, flags);
 
 skip:
 		if (rdev->panic_on_aer)
@@ -7683,6 +7695,7 @@ static int msm_pcie_linkdown_recovery(struct msm_pcie_dev_t *dev)
 {
 	u32 status = 0;
 	u32 cnt = 100; /* 1msec timeout */
+	bool done = false;
 
 	PCIE_DUMP(dev, "PCIe:Linkdown IRQ for RC%d attempt recovery\n",
 		dev->rc_idx);
@@ -7692,12 +7705,13 @@ static int msm_pcie_linkdown_recovery(struct msm_pcie_dev_t *dev)
 		if (status & FLUSH_COMPLETED) {
 			PCIE_DBG(dev,
 			       "flush complete (%d), status:%x\n", cnt, status);
+			done = true;
 			break;
 		}
 		udelay(10);
 	}
 
-	if (!cnt) {
+	if (!done) {
 		PCIE_DBG(dev, "flush timeout, status:%x\n", status);
 		return -ETIMEDOUT;
 	}
@@ -7707,18 +7721,20 @@ static int msm_pcie_linkdown_recovery(struct msm_pcie_dev_t *dev)
 			    0, SW_CLR_FLUSH_MODE);
 
 	/* wait for flush mode to clear */
+	done = false;
 	cnt = 100; /* 1msec timeout */
 	while (cnt--) {
 		status = readl_relaxed(dev->parf + PCIE20_PARF_LTSSM);
 		if (!(status & FLUSH_MODE)) {
 			PCIE_DBG(dev, "flush mode clear:%d, %x\n", cnt, status);
+			done = true;
 			break;
 		}
 
 		udelay(10);
 	}
 
-	if (!cnt) {
+	if (!done) {
 		PCIE_DBG(dev, "flush-mode timeout, status:%x\n", status);
 		return -ETIMEDOUT;
 	}
@@ -7934,12 +7950,17 @@ static int32_t msm_pcie_irq_init(struct msm_pcie_dev_t *dev)
 				"PCIe: RC%d: Unable to request global_int interrupt: %d\n",
 				dev->rc_idx,
 				dev->irq[MSM_PCIE_INT_GLOBAL_INT].num);
+			wakeup_source_unregister(dev->ws);
+			dev->ws = NULL;
 			return rc;
 		}
 	}
 
 	/* register handler for PCIE_WAKE_N interrupt line */
 	if (dev->wake_n) {
+		INIT_WORK(&dev->handle_wake_work, handle_wake_func);
+		INIT_WORK(&dev->handle_sbr_work, handle_sbr_func);
+
 		rc = devm_request_irq(pdev,
 				dev->wake_n, handle_wake_irq,
 				IRQF_TRIGGER_FALLING, "msm_pcie_wake", dev);
@@ -7947,17 +7968,18 @@ static int32_t msm_pcie_irq_init(struct msm_pcie_dev_t *dev)
 			PCIE_ERR(dev,
 				"PCIe: RC%d: Unable to request wake interrupt\n",
 				dev->rc_idx);
+			wakeup_source_unregister(dev->ws);
+			dev->ws = NULL;
 			return rc;
 		}
-
-		INIT_WORK(&dev->handle_wake_work, handle_wake_func);
-		INIT_WORK(&dev->handle_sbr_work, handle_sbr_func);
 
 		rc = enable_irq_wake(dev->wake_n);
 		if (rc) {
 			PCIE_ERR(dev,
 				"PCIe: RC%d: Unable to enable wake interrupt\n",
 				dev->rc_idx);
+			wakeup_source_unregister(dev->ws);
+			dev->ws = NULL;
 			return rc;
 		}
 	}
@@ -7969,10 +7991,15 @@ static void msm_pcie_irq_deinit(struct msm_pcie_dev_t *dev)
 {
 	PCIE_DBG(dev, "RC%d\n", dev->rc_idx);
 
-	wakeup_source_unregister(dev->ws);
-
-	if (dev->wake_n)
+	if (dev->wake_n) {
+		disable_irq_wake(dev->wake_n);
 		disable_irq(dev->wake_n);
+		cancel_work_sync(&dev->handle_wake_work);
+		cancel_work_sync(&dev->handle_sbr_work);
+	}
+
+	wakeup_source_unregister(dev->ws);
+	dev->ws = NULL;
 }
 
 static bool msm_pcie_check_l0s_support(struct pci_dev *pdev,
@@ -8396,7 +8423,8 @@ static int msm_pcie_config_l1_2_threshold(struct pci_dev *pdev, void *dev)
 
 	l1ss_ctl1_offset = l1ss_cap_id_offset + PCI_L1SS_CTL1;
 
-	msm_pcie_config_clear_set_dword(pdev, l1ss_ctl1_offset, 0,
+	msm_pcie_config_clear_set_dword(pdev, l1ss_ctl1_offset,
+		PCI_L1SS_CTL1_LTR_L12_TH_SCALE | PCI_L1SS_CTL1_LTR_L12_TH_VALUE,
 		(PCI_L1SS_CTL1_LTR_L12_TH_SCALE &
 		(pcie_dev->l1_2_th_scale << l1_2_th_scale_shift)) |
 		(PCI_L1SS_CTL1_LTR_L12_TH_VALUE &
@@ -8419,6 +8447,54 @@ static void msm_pcie_config_l1ss_enable_all(struct msm_pcie_dev_t *dev)
 		pci_walk_bus(dev->dev->bus, msm_pcie_config_l1_2_threshold,
 				dev);
 		pci_walk_bus(dev->dev->bus, msm_pcie_config_l1ss_enable, dev);
+	}
+}
+
+struct msm_pcie_aspm_walk_ctx {
+	struct pci_dev *devs[16];
+	int count;
+};
+
+static int msm_pcie_collect_aspm_devs(struct pci_dev *pdev, void *data)
+{
+	struct msm_pcie_aspm_walk_ctx *ctx = data;
+
+	if (pci_is_root_bus(pdev->bus))
+		return 0;
+
+	if (ctx->count < ARRAY_SIZE(ctx->devs))
+		ctx->devs[ctx->count++] = pci_dev_get(pdev);
+
+	return 0;
+}
+
+static void msm_pcie_sync_aspm_state_all(struct msm_pcie_dev_t *pcie_dev)
+{
+	struct msm_pcie_aspm_walk_ctx ctx = { .count = 0 };
+	int state = 0;
+	int i;
+
+	if (pcie_dev->l0s_supported)
+		state |= PCIE_LINK_STATE_L0S;
+	if (pcie_dev->l1_supported)
+		state |= PCIE_LINK_STATE_L1;
+	if (pcie_dev->clk_power_manage_en)
+		state |= PCIE_LINK_STATE_CLKPM;
+	if (pcie_dev->l1ss_supported) {
+		if (pcie_dev->l1_1_aspm_supported)
+			state |= PCIE_LINK_STATE_L1_1;
+		if (pcie_dev->l1_2_aspm_supported)
+			state |= PCIE_LINK_STATE_L1_2;
+		if (pcie_dev->l1_1_pcipm_supported)
+			state |= PCIE_LINK_STATE_L1_1_PCIPM;
+		if (pcie_dev->l1_2_pcipm_supported)
+			state |= PCIE_LINK_STATE_L1_2_PCIPM;
+	}
+
+	pci_walk_bus(pcie_dev->dev->bus, msm_pcie_collect_aspm_devs, &ctx);
+	for (i = 0; i < ctx.count; i++) {
+		pci_enable_link_state(ctx.devs[i], state);
+		pci_dev_put(ctx.devs[i]);
 	}
 }
 
@@ -8593,7 +8669,8 @@ static int msm_pcie_i2c_ctrl_init(struct msm_pcie_dev_t *pcie_dev)
 	if (!i2c_ctrl->client) {
 		PCIE_DBG(pcie_dev, "PCIe: RC%d: No i2c probe yet\n",
 			 pcie_dev->rc_idx);
-		return -EPROBE_DEFER;
+		ret = -EPROBE_DEFER;
+		goto err;
 	}
 
 	i2c_client_node = i2c_ctrl->client->dev.of_node;
@@ -8601,6 +8678,7 @@ static int msm_pcie_i2c_ctrl_init(struct msm_pcie_dev_t *pcie_dev)
 		PCIE_ERR(pcie_dev,
 			 "PCIe: RC%d: No i2c slave node phandle found\n",
 			 pcie_dev->rc_idx);
+		ret = -ENODEV;
 		goto err;
 	}
 
@@ -8618,9 +8696,8 @@ static int msm_pcie_i2c_ctrl_init(struct msm_pcie_dev_t *pcie_dev)
 				 "force-i2c-setting");
 	i2c_ctrl->ep_reset_postlinkup = of_property_read_bool(i2c_client_node,
 				 "ep_reset_postlinkup");
-	of_get_property(i2c_client_node, "dump-regs", &size);
-
-	if (size) {
+	size = 0;
+	if (of_get_property(i2c_client_node, "dump-regs", &size) && size > 0) {
 		i2c_ctrl->dump_regs = devm_kzalloc(dev, size, GFP_KERNEL);
 		if (!i2c_ctrl->dump_regs) {
 			ret = -ENOMEM;
@@ -8636,9 +8713,8 @@ static int msm_pcie_i2c_ctrl_init(struct msm_pcie_dev_t *pcie_dev)
 			i2c_ctrl->dump_reg_count = 0;
 	}
 
-	of_get_property(i2c_client_node, "reg_update", &size);
-
-	if (size) {
+	size = 0;
+	if (of_get_property(i2c_client_node, "reg_update", &size) && size > 0) {
 		i2c_ctrl->reg_update = devm_kzalloc(dev, size, GFP_KERNEL);
 		if (!i2c_ctrl->reg_update) {
 			ret = -ENOMEM;
@@ -8655,9 +8731,8 @@ static int msm_pcie_i2c_ctrl_init(struct msm_pcie_dev_t *pcie_dev)
 			i2c_ctrl->reg_update_count = 0;
 	}
 
-	of_get_property(i2c_client_node, "switch_reg_update", &size);
-
-	if (size) {
+	size = 0;
+	if (of_get_property(i2c_client_node, "switch_reg_update", &size) && size > 0) {
 		i2c_ctrl->switch_reg_update = devm_kzalloc(dev, size, GFP_KERNEL);
 		if (!i2c_ctrl->switch_reg_update) {
 			ret = -ENOMEM;
@@ -8674,6 +8749,7 @@ static int msm_pcie_i2c_ctrl_init(struct msm_pcie_dev_t *pcie_dev)
 			i2c_ctrl->switch_reg_update_count = 0;
 	}
 
+	of_node_put(of_node);
 	return 0;
 
 err:
@@ -9014,8 +9090,10 @@ static int msm_pcie_probe(struct platform_device *pdev)
 		goto out;
 	}
 
-	if (rc_idx >= MAX_RC_NUM)
+	if (rc_idx < 0 || rc_idx >= MAX_RC_NUM) {
+		ret = -EINVAL;
 		goto out;
+	}
 
 	msm_pcie_create_ipc_logs(rc_idx);
 
@@ -9061,8 +9139,10 @@ static int msm_pcie_probe(struct platform_device *pdev)
 		PCIE_DBG(pcie_dev, "pcie CESTA is supported\n");
 
 		ret = msm_pcie_cesta_init(pcie_dev, of_node);
-		if (ret)
+		if (ret) {
+			msm_pcie_release_resources(pcie_dev);
 			goto decrease_rc_num;
+		}
 
 	}
 
@@ -9168,9 +9248,11 @@ static int msm_pcie_remove(struct platform_device *pdev)
 		msm_pcie_cesta_map_apply(&msm_pcie_dev[rc_idx], D3COLD_STATE);
 
 	msm_pcie_irq_deinit(&msm_pcie_dev[rc_idx]);
-	msm_pcie_vreg_deinit(&msm_pcie_dev[rc_idx]);
-	msm_pcie_clk_deinit(&msm_pcie_dev[rc_idx]);
-	msm_pcie_gdsc_deinit(&msm_pcie_dev[rc_idx]);
+	if (msm_pcie_dev[rc_idx].power_on) {
+		msm_pcie_vreg_deinit(&msm_pcie_dev[rc_idx]);
+		msm_pcie_clk_deinit(&msm_pcie_dev[rc_idx]);
+		msm_pcie_gdsc_deinit(&msm_pcie_dev[rc_idx]);
+	}
 	msm_pcie_gpio_deinit(&msm_pcie_dev[rc_idx]);
 	msm_pcie_release_resources(&msm_pcie_dev[rc_idx]);
 
@@ -9750,7 +9832,7 @@ static int msm_pci_probe(struct pci_dev *pci_dev,
 	root_dev->pci_dev = pci_dev;
 	dev_set_drvdata(&pci_dev->dev, root_dev);
 
-	ret = dma_set_mask_and_coherent(&pci_dev->dev, DMA_BIT_MASK(64));
+	ret = dma_set_mask_and_coherent(&pci_dev->dev, ~0ULL);
 	if (ret) {
 		PCIE_ERR(pcie_dev, "DMA set mask failed (%d)\n", ret);
 		return ret;
@@ -10298,11 +10380,9 @@ static int msm_pcie_pm_suspend(struct pci_dev *dev,
 		pcie_dev->saved_state = pci_store_saved_state(dev);
 	}
 
-	spin_lock_irqsave(&pcie_dev->cfg_lock,
-				pcie_dev->irqsave_flags);
+	spin_lock_irqsave(&pcie_dev->cfg_lock, irqsave_flags);
 	pcie_dev->cfg_access = false;
-	spin_unlock_irqrestore(&pcie_dev->cfg_lock,
-				pcie_dev->irqsave_flags);
+	spin_unlock_irqrestore(&pcie_dev->cfg_lock, irqsave_flags);
 
 	writel_relaxed(BIT(4), pcie_dev->elbi + PCIE20_ELBI_SYS_CTRL);
 	wmb(); /* ensure changes propagated to the hardware */
@@ -10339,6 +10419,7 @@ static int msm_pcie_pm_suspend(struct pci_dev *dev,
 static void msm_pcie_fixup_suspend(struct pci_dev *dev)
 {
 	int ret;
+	unsigned long flags;
 	struct msm_pcie_dev_t *pcie_dev = PCIE_BUS_PRIV_DATA(dev->bus);
 
 	PCIE_DBG(pcie_dev, "RC%d\n", pcie_dev->rc_idx);
@@ -10347,18 +10428,15 @@ static void msm_pcie_fixup_suspend(struct pci_dev *dev)
 		!pci_is_root_bus(dev->bus))
 		return;
 
-	spin_lock_irqsave(&pcie_dev->cfg_lock,
-				pcie_dev->irqsave_flags);
+	spin_lock_irqsave(&pcie_dev->cfg_lock, flags);
 	if (pcie_dev->disable_pc) {
 		PCIE_DBG(pcie_dev,
 			"RC%d: Skip suspend because of user request\n",
 			pcie_dev->rc_idx);
-		spin_unlock_irqrestore(&pcie_dev->cfg_lock,
-				pcie_dev->irqsave_flags);
+		spin_unlock_irqrestore(&pcie_dev->cfg_lock, flags);
 		return;
 	}
-	spin_unlock_irqrestore(&pcie_dev->cfg_lock,
-				pcie_dev->irqsave_flags);
+	spin_unlock_irqrestore(&pcie_dev->cfg_lock, flags);
 
 	mutex_lock(&pcie_dev->recovery_lock);
 
@@ -10377,6 +10455,7 @@ static int msm_pcie_pm_resume(struct pci_dev *dev,
 			void *user, void *data, u32 options)
 {
 	int ret;
+	unsigned long flags;
 	struct msm_pcie_dev_t *pcie_dev = PCIE_BUS_PRIV_DATA(dev->bus);
 
 	PCIE_DBG(pcie_dev, "RC%d: entry\n", pcie_dev->rc_idx);
@@ -10385,11 +10464,9 @@ static int msm_pcie_pm_resume(struct pci_dev *dev,
 		pinctrl_select_state(pcie_dev->pinctrl,
 					pcie_dev->pins_default);
 
-	spin_lock_irqsave(&pcie_dev->cfg_lock,
-				pcie_dev->irqsave_flags);
+	spin_lock_irqsave(&pcie_dev->cfg_lock, flags);
 	pcie_dev->cfg_access = true;
-	spin_unlock_irqrestore(&pcie_dev->cfg_lock,
-				pcie_dev->irqsave_flags);
+	spin_unlock_irqrestore(&pcie_dev->cfg_lock, flags);
 
 	ret = msm_pcie_enable(pcie_dev);
 	if (ret) {
@@ -10598,8 +10675,16 @@ static int msm_pcie_drv_resume(struct msm_pcie_dev_t *pcie_dev)
 
 	ret = msm_pcie_icc_vote(pcie_dev, pcie_dev->current_link_speed,
 			pcie_dev->current_link_width, false);
-	if (ret)
+	if (ret) {
+		if (!pcie_dev->gdsc_clk_drv_ss_nonvotable) {
+			if (pcie_dev->gdsc_pd_core)
+				pm_runtime_put_sync(pcie_dev->gdsc_pd_core);
+			else if (pcie_dev->gdsc_core)
+				regulator_disable(pcie_dev->gdsc_core);
+		}
+		msm_pcie_vreg_deinit(pcie_dev);
 		goto out;
+	}
 
 	PCIE_DBG(pcie_dev, "PCIe: RC%d:turn on unsuppressible clks\n",
 		pcie_dev->rc_idx);
@@ -11097,7 +11182,7 @@ int msm_pcie_pm_control(enum msm_pcie_pm_opt pm_opt, u32 busnr, void *user,
 		PCIE_DBG(pcie_dev,
 			 "User of RC%d requests to keep the link always alive.\n",
 			 pcie_dev->rc_idx);
-		spin_lock_irqsave(&pcie_dev->cfg_lock, pcie_dev->irqsave_flags);
+		spin_lock_irqsave(&pcie_dev->cfg_lock, flags);
 		if (pcie_dev->suspending) {
 			PCIE_ERR(pcie_dev,
 				 "PCIe: RC%d Link has been suspended before request\n",
@@ -11106,17 +11191,15 @@ int msm_pcie_pm_control(enum msm_pcie_pm_opt pm_opt, u32 busnr, void *user,
 		} else {
 			pcie_dev->disable_pc = true;
 		}
-		spin_unlock_irqrestore(&pcie_dev->cfg_lock,
-				       pcie_dev->irqsave_flags);
+		spin_unlock_irqrestore(&pcie_dev->cfg_lock, flags);
 		break;
 	case MSM_PCIE_ENABLE_PC:
 		PCIE_DBG(pcie_dev,
 			 "User of RC%d cancels the request of alive link.\n",
 			 pcie_dev->rc_idx);
-		spin_lock_irqsave(&pcie_dev->cfg_lock, pcie_dev->irqsave_flags);
+		spin_lock_irqsave(&pcie_dev->cfg_lock, flags);
 		pcie_dev->disable_pc = false;
-		spin_unlock_irqrestore(&pcie_dev->cfg_lock,
-				       pcie_dev->irqsave_flags);
+		spin_unlock_irqrestore(&pcie_dev->cfg_lock, flags);
 		break;
 	case MSM_PCIE_HANDLE_LINKDOWN:
 		PCIE_DBG(pcie_dev,
@@ -11201,7 +11284,7 @@ int msm_pcie_register_event(struct msm_pcie_register_event *reg)
 				 "PCIe: RC%d: EP BDF 0x%4x already registered\n",
 				 pcie_dev->rc_idx,
 				 PCI_DEVID(pcidev->bus->number, pcidev->devfn));
-			spin_unlock(&pcie_dev->evt_reg_list_lock);
+			spin_unlock_irqrestore(&pcie_dev->evt_reg_list_lock, flags);
 			return -EEXIST;
 		}
 	}
