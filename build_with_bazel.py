@@ -29,9 +29,9 @@ DEFAULT_ABL_EXTENSIONS_SRC = "../bootable/bootloader/edk2/abl_extensions.bzl"
 DEFAULT_OUT_DIR = "{workspace}/out/msm-kernel-{target}-{variant}"
 
 CURR_DIR = os.getcwd()
-DEFAULT_CACHE_DIR = os.path.join(CURR_DIR, 'bazel-cache')
+DEFAULT_CACHE_DIR = os.environ.get('TEST_TMPDIR') or os.path.join(CURR_DIR, 'out', 'bazel-cache')
 if not os.path.exists(DEFAULT_CACHE_DIR):
-   os.makedirs(DEFAULT_CACHE_DIR)
+   os.makedirs(DEFAULT_CACHE_DIR, exist_ok=True)
 
 os.environ['TEST_TMPDIR'] = DEFAULT_CACHE_DIR
 
