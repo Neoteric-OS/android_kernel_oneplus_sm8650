@@ -261,3 +261,6 @@ msm-mmrm.ko
 smcinvoke_dlkm.ko
 synx-driver.ko
 ipclite.ko
+rfkill.ko
+libarc4.ko
+hdcp_qseecom_dlkm.ko
