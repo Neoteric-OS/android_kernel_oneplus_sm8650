@@ -77,6 +77,16 @@ endif
 # asm-generic/*.h is used by asm/*.h, and should not be included directly
 no-header-test += asm-generic/%
 
+# External module UAPI headers
+no-header-test += audio/%
+no-header-test += display/%
+no-header-test += vidc/%
+no-header-test += linux/ipa_qmi_service_v01.h
+no-header-test += linux/msm_ipa.h
+no-header-test += linux/rmnet_ipa_fd_ioctl.h
+no-header-test += linux/qti-smmu-proxy.h
+no-header-test += linux/nfc/%
+
 always-y := $(patsubst $(obj)/%.h,%.hdrtest, $(shell find $(obj) -name '*.h' 2>/dev/null))
 
 # Include the header twice to detect missing include guard.
