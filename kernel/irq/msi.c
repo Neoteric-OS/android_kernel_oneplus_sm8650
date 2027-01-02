@@ -1775,3 +1775,7 @@ bool msi_device_has_isolated_msi(struct device *dev)
 	return arch_is_isolated_msi();
 }
 EXPORT_SYMBOL_GPL(msi_device_has_isolated_msi);
+
+#ifdef CONFIG_GENERIC_MSI_IRQ
+EXPORT_SYMBOL_GPL(msi_create_irq_domain);
+#endif

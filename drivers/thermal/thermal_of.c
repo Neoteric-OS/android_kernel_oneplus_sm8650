@@ -9,6 +9,7 @@
 #define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
 
 #include <linux/err.h>
+#include <trace/hooks/thermal.h>
 #include <linux/export.h>
 #include <linux/of.h>
 #include <linux/slab.h>
@@ -88,6 +89,7 @@ static int thermal_of_populate_trip(struct device_node *np,
 	}
 
 	trip->flags = THERMAL_TRIP_FLAG_RW_TEMP;
+	trace_android_vh_update_thermal_trip_flag(trip);
 
 	trip->priv = np;
 

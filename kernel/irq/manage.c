@@ -2822,3 +2822,7 @@ bool irq_check_status_bit(unsigned int irq, unsigned int bitmask)
 	return res;
 }
 EXPORT_SYMBOL_GPL(irq_check_status_bit);
+
+#ifdef CONFIG_SMP
+EXPORT_SYMBOL_GPL(irq_do_set_affinity);
+#endif

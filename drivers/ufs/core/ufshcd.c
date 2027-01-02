@@ -5636,6 +5636,7 @@ static int ufshcd_sdev_init(struct scsi_device *sdev)
 	ufshcd_lu_init(hba, sdev);
 
 	ufshcd_setup_links(hba, sdev);
+	trace_android_vh_ufs_update_sdev(sdev);
 
 	return 0;
 }

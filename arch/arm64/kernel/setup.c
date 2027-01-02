@@ -279,7 +279,7 @@ u64 cpu_logical_map(unsigned int cpu)
 }
 EXPORT_SYMBOL_GPL(cpu_logical_map);
 
-#define ANDROID_TASK_STRUCT_VENDOR_SIZE_MAX 512
+#define ANDROID_TASK_STRUCT_VENDOR_SIZE_MAX 1280
 
 static u8 android_init_task_vendor_data_pad[ANDROID_TASK_STRUCT_VENDOR_SIZE_MAX]
 	__aligned(L1_CACHE_BYTES);
@@ -331,7 +331,7 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 	 * cpufeature code and early parameters.
 	 */
 	jump_label_init();
-	arch_task_struct_size = sizeof(struct task_struct);
+	arch_task_struct_size = sizeof(struct task_struct) + ANDROID_TASK_STRUCT_VENDOR_SIZE_MAX;
 	parse_early_param();
 
 	dynamic_scs_init();

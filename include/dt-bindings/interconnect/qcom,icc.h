@@ -23,4 +23,8 @@
 #define QCOM_ICC_TAG_ALWAYS		(QCOM_ICC_TAG_AMC | QCOM_ICC_TAG_WAKE |\
 					 QCOM_ICC_TAG_SLEEP)
 
+#define QCOM_ICC_TAG_PERF_MODE		(1 << 4)
+#define QCOM_ICC_TAG_PWR_ST_0		(1 << 5)
+#define QCOM_ICC_TAG_PWR_ST_1		(1 << 6)
+
 #endif
