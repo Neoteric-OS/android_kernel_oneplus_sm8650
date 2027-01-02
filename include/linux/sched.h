@@ -1202,10 +1202,7 @@ struct task_struct {
 
 	struct nameidata		*nameidata;
 
-#ifdef CONFIG_SYSVIPC
-	struct sysv_sem			sysvsem;
-	struct sysv_shm			sysvshm;
-#endif
+
 #ifdef CONFIG_DETECT_HUNG_TASK
 	unsigned long			last_switch_count;
 	unsigned long			last_switch_time;
@@ -1664,6 +1661,9 @@ struct task_struct {
 #ifdef CONFIG_KRETPROBES
 	struct llist_head               kretprobe_instances;
 #endif
+#if defined(CONFIG_SYSVIPC) && !defined(__GENKSYMS__)
+	struct sysv_sem			sysvsem;
+#endif
 #ifdef CONFIG_RETHOOK
 	struct llist_head               rethooks;
 #endif
@@ -1696,6 +1696,9 @@ struct task_struct {
 
 	/* CPU-specific state of this task: */
 	struct thread_struct		thread;
+#if defined(CONFIG_SYSVIPC) && !defined(__GENKSYMS__)
+	struct sysv_shm			sysvshm;
+#endif
 
 	/*
 	 * New fields for task_struct should be added above here, so that
