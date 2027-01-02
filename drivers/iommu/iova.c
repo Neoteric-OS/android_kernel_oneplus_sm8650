@@ -6,6 +6,7 @@
  */
 
 #include <linux/iova.h>
+#include <trace/hooks/iommu.h>
 #include <linux/kmemleak.h>
 #include <linux/module.h>
 #include <linux/slab.h>
@@ -172,8 +173,11 @@ static int __alloc_and_insert_iova_range(struct iova_domain *iovad,
 	unsigned long align_mask = ~0UL;
 	unsigned long high_pfn = limit_pfn, low_pfn = iovad->start_pfn;
 
-	if (size_aligned)
-		align_mask <<= fls_long(size - 1);
+	if (size_aligned) {
+		unsigned long shift = fls_long(size - 1);
+		trace_android_rvh_iommu_limit_align_shift(iovad, size, &shift);
+		align_mask <<= shift;
+	}
 
 	/* Walk the tree backwards */
 	spin_lock_irqsave(&iovad->iova_rbtree_lock, flags);
@@ -260,8 +264,11 @@ alloc_iova(struct iova_domain *iovad, unsigned long size,
 	if (!new_iova)
 		return NULL;
 
-	ret = __alloc_and_insert_iova_range(iovad, size, limit_pfn + 1,
-			new_iova, size_aligned);
+	ret = -EINVAL;
+	trace_android_rvh_iommu_alloc_insert_iova(iovad, size, limit_pfn + 1, new_iova, size_aligned, &ret);
+	if (ret)
+		ret = __alloc_and_insert_iova_range(iovad, size, limit_pfn + 1,
+				new_iova, size_aligned);
 
 	if (ret) {
 		free_iova_mem(new_iova);
