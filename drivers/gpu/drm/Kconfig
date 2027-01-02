@@ -172,6 +172,7 @@ config DRM_DEBUG_MODESET_LOCK
 
 config DRM_CLIENT
 	bool
+	default y
 	depends on DRM
 	help
 	  Enables support for DRM clients. DRM drivers that need

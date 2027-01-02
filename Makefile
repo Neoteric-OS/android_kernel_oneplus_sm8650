@@ -208,6 +208,11 @@ ifdef KBUILD_EXTMOD
     output := $(or $(KBUILD_EXTMOD_OUTPUT),$(if $(filter $(CURDIR),$(objtree) $(abs_srctree)),$(KBUILD_EXTMOD)))
     # KBUILD_EXTMOD might be a relative path. Remember its absolute path before
     # Make changes the working directory.
+    ifeq ($(realpath $(KBUILD_EXTMOD)),)
+        ifneq ($(realpath $(abs_srctree)/$(KBUILD_EXTMOD)),)
+            KBUILD_EXTMOD := $(realpath $(abs_srctree)/$(KBUILD_EXTMOD))
+        endif
+    endif
     srcroot := $(realpath $(KBUILD_EXTMOD))
     $(if $(srcroot),,$(error specified external module directory "$(KBUILD_EXTMOD)" does not exist))
 else
@@ -674,6 +679,12 @@ export KBUILD_USERCFLAGS KBUILD_USERLDFLAGS
 
 export KBUILD_CPPFLAGS NOSTDINC_FLAGS LINUXINCLUDE OBJCOPYFLAGS KBUILD_LDFLAGS
 export KBUILD_CFLAGS CFLAGS_KERNEL CFLAGS_MODULE
+
+# ANDROID: KBUILD_INTREE_MODULES_LIST names a file of in-tree modules to build
+ifdef KBUILD_INTREE_MODULES_LIST
+$(if $(wildcard $(KBUILD_INTREE_MODULES_LIST)),,$(error KBUILD_INTREE_MODULES_LIST=$(KBUILD_INTREE_MODULES_LIST) does not exist))
+export KBUILD_INTREE_MODULES :=$(shell sed -e 's/\#.*//' -e 's/\.ko$$/.o/' $(KBUILD_INTREE_MODULES_LIST))
+endif
 export KBUILD_RUSTFLAGS RUSTFLAGS_KERNEL RUSTFLAGS_MODULE KBUILD_RUSTFLAGS_OPTION_CHKS
 export KBUILD_AFLAGS AFLAGS_KERNEL AFLAGS_MODULE
 export KBUILD_AFLAGS_MODULE KBUILD_CFLAGS_MODULE KBUILD_RUSTFLAGS_MODULE KBUILD_LDFLAGS_MODULE
@@ -1539,7 +1550,10 @@ quiet_cmd_headers_install = INSTALL $(INSTALL_HDR_PATH)/include
       cmd_headers_install = \
 	mkdir -p $(INSTALL_HDR_PATH); \
 	rsync -mrl --include='*/' --include='*\.h' --exclude='*' \
-	usr/include $(INSTALL_HDR_PATH)
+	usr/include $(INSTALL_HDR_PATH); \
+	$(if $(inline-uapi),$(CONFIG_SHELL) $(inline-uapi) $(INSTALL_HDR_PATH)/include $(srctree) $(abspath $(srctree)/../sm8650-qcom);)
+
+inline-uapi := $(if $(KBUILD_EXTMOD),,$(wildcard $(srctree)/../sm8650-modules/scripts/inline/install_uapi.sh))
 
 PHONY += headers_install
 headers_install: headers

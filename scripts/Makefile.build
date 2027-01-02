@@ -50,6 +50,12 @@ KBUILD_RUSTFLAGS += $(subdir-rustflags-y)
 # only build the compiled-in version
 obj-m := $(filter-out $(obj-y),$(obj-m))
 
+ifdef KBUILD_INTREE_MODULES
+ifeq ($(KBUILD_EXTMOD),)
+obj-m := $(filter %/ $(patsubst $(obj)/%,%,$(filter $(obj)/%,$(KBUILD_INTREE_MODULES))),$(obj-m))
+endif
+endif
+
 # Libraries are always collected in one lib file.
 # Filter out objects already built-in
 lib-y := $(filter-out $(obj-y), $(sort $(lib-y) $(lib-m)))
