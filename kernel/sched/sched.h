@@ -2425,8 +2425,13 @@ static inline struct task_group *task_group(struct task_struct *p)
 
 #endif /* !CONFIG_CGROUP_SCHED */
 
+#include <trace/hooks/sched.h>
+
 static inline void __set_task_cpu(struct task_struct *p, unsigned int cpu)
 {
+	if (task_cpu(p) != cpu)
+		trace_android_rvh___set_task_cpu(p, cpu);
+
 	set_task_rq(p, cpu);
 #ifdef CONFIG_SMP
 	/*

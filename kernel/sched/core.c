@@ -2630,12 +2630,14 @@ static inline bool is_cpu_allowed(struct task_struct *p, int cpu)
 	if (is_migration_disabled(p))
 		return cpu_online(cpu);
 
-	/* Non kernel threads are not allowed during either online or offline. */
-	if (!(p->flags & PF_KTHREAD)) {
-		/* Try to use preferred CPU if task's affinity allows */
-		if (task_can_migrate_to_preferred(p, cpu))
-			return false;
-		return cpu_active(cpu);
+	{
+		bool allowed = true;
+		trace_android_rvh_is_cpu_allowed(p, cpu, &allowed);
+		if (!(p->flags & PF_KTHREAD)) {
+			if (task_can_migrate_to_preferred(p, cpu))
+				return false;
+			return cpu_active(cpu) && allowed;
+		}
 	}
 
 	/* KTHREAD_IS_PER_CPU is always allowed. */
@@ -9719,6 +9721,7 @@ static void cpu_cgroup_css_free(struct cgroup_subsys_state *css)
 	 * Relies on the RCU grace period between css_released() and this.
 	 */
 	sched_unregister_group(tg);
+	trace_android_vh_cpu_cgroup_css_free(css);
 }
 
 static int cpu_cgroup_can_attach(struct cgroup_taskset *tset)
@@ -11554,3 +11557,11 @@ void sched_push_current_non_preferred_cpu(struct rq *rq)
 			    push_task, this_cpu_ptr(&npc_push_task_work));
 }
 #endif
+
+#ifdef CONFIG_SCHED_PROXY_EXEC
+EXPORT_SYMBOL_GPL(__sched_proxy_exec);
+#endif
+
+EXPORT_SYMBOL_GPL(sysctl_sched_features);
+
+EXPORT_SYMBOL_GPL(__balance_callbacks);

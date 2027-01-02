@@ -11290,3 +11290,11 @@ __initcall(scx_init);
 #ifdef CONFIG_EXT_GROUP_SCHED
 DEFINE_SCX_COMPAT_MARKER(cgroup_set_bandwidth_may_sleep);
 #endif	/* CONFIG_EXT_GROUP_SCHED */
+
+#ifdef CONFIG_SCHED_CLASS_EXT
+EXPORT_SYMBOL_GPL(__scx_enabled);
+#endif
+
+#ifdef CONFIG_SCHED_CLASS_EXT
+EXPORT_SYMBOL_GPL(ext_sched_class);
+#endif
