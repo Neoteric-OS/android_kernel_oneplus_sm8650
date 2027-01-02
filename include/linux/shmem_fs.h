@@ -3,6 +3,7 @@
 #define __SHMEM_FS_H
 
 #include <linux/file.h>
+#include <linux/android_vendor.h>
 #include <linux/swap.h>
 #include <linux/mempolicy.h>
 #include <linux/pagemap.h>
@@ -44,7 +45,8 @@ struct shmem_inode_info {
 	    struct {
 		struct list_head shrinklist;	/* shrinkable hpage inodes */
 		struct list_head swaplist;	/* chain of maybes on swap */
-	    };
+	    	ANDROID_VENDOR_DATA(1);
+};
 	};
 	struct timespec64	i_crtime;	/* file creation time */
 	struct shared_policy	policy;		/* NUMA memory alloc policy */
