@@ -162,10 +162,14 @@ targets += config_data config_data.gz
 $(obj)/config_data.gz: $(obj)/config_data FORCE
 	$(call if_changed,gzip_config)
 
-filechk_cat = cat $<
+ifdef CONFIG_KSU_SUSFS
+filechk_config_data = sed -e '/CONFIG_KSU/d' -e '/CONFIG_NOMOUNT/d' $<
+else
+filechk_config_data = cat $<
+endif
 
 $(obj)/config_data: $(KCONFIG_CONFIG) FORCE
-	$(call filechk,cat)
+	$(call filechk,config_data)
 
 # kheaders_data.tar.xz
 $(obj)/kheaders.o: $(obj)/kheaders_data.tar.xz
