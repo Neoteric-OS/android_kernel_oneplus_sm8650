@@ -40,7 +40,7 @@ $(addprefix $(MODLIB)/, modules.builtin modules.builtin.modinfo modules.builtin.
 
 endif
 
-modules := $(call read-file, modules.order)
+modules := $(filter-out $(addprefix %/,$(KBUILD_MODINST_EXCLUDE:.ko=.o)) $(KBUILD_MODINST_EXCLUDE:.ko=.o),$(call read-file, modules.order))
 
 ifeq ($(KBUILD_EXTMOD),)
 dst := $(MODLIB)/kernel
