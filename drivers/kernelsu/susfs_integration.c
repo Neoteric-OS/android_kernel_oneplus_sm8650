@@ -33,10 +33,8 @@ int ksu_handle_stat(int *dfd, struct filename **filename, int *flags)
 	fname = *filename;
 	if (unlikely(fname->name[0] == '/' && !strcmp(fname->name, SU_PATH))) {
 		struct filename *sh = getname_kernel(SH_PATH);
-		if (!IS_ERR(sh)) {
-			putname(fname);
+		if (!IS_ERR(sh))
 			*filename = sh;
-		}
 	}
 	return 0;
 }
@@ -57,7 +55,6 @@ int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr,
 		if (is_path_existing(KSUD_PATH)) {
 			struct filename *ksud = getname_kernel(KSUD_PATH);
 			if (!IS_ERR(ksud)) {
-				putname(fname);
 				*filename_ptr = ksud;
 				ksu_install_su_fd();
 				return 0;
@@ -66,7 +63,6 @@ int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr,
 		{
 			struct filename *sh = getname_kernel(SH_PATH);
 			if (!IS_ERR(sh)) {
-				putname(fname);
 				*filename_ptr = sh;
 				return 0;
 			}

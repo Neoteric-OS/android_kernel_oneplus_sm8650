@@ -1903,24 +1903,12 @@ extern void ksu_handle_adb_root_execve(struct filename **filename_ptr, void *env
 #endif
 #endif // #ifdef CONFIG_KSU_SUSFS
 
-static int do_execveat_common(int fd, struct filename *filename,
-			      struct user_arg_ptr argv,
-			      struct user_arg_ptr envp,
-			      int flags)
+static int __do_execveat_common(int fd, struct filename *filename,
+				struct user_arg_ptr argv,
+				struct user_arg_ptr envp,
+				int flags)
 {
 	int retval;
-
-#ifdef CONFIG_KSU_SUSFS
-#ifdef CONFIG_KSU_FEATURE_ADBROOT
-	if (static_branch_unlikely(&ksu_adb_root_key))
-		ksu_handle_adb_root_execve(&filename, &envp);
-#endif
-	if (!likely(susfs_is_current_proc_no_su()) &&
-	    static_branch_likely(&ksu_su_compat_enabled) &&
-	    unlikely(__ksu_is_allow_uid_for_current(current_uid().val))) {
-		ksu_handle_execveat_sucompat(&fd, &filename, &argv, &envp, &flags);
-	}
-#endif
 
 	/*
 	 * We move the actual failure in case of RLIMIT_NPROC excess from
@@ -1984,6 +1972,34 @@ static int do_execveat_common(int fd, struct filename *filename,
 	}
 
 	return bprm_execve(bprm);
+}
+
+static int do_execveat_common(int fd, struct filename *filename,
+			      struct user_arg_ptr argv,
+			      struct user_arg_ptr envp,
+			      int flags)
+{
+#ifdef CONFIG_KSU_SUSFS
+	struct filename *ksu_orig_filename = filename;
+	int retval;
+
+#ifdef CONFIG_KSU_FEATURE_ADBROOT
+	if (static_branch_unlikely(&ksu_adb_root_key))
+		ksu_handle_adb_root_execve(&filename, &envp);
+#endif
+	if (!likely(susfs_is_current_proc_no_su()) &&
+	    static_branch_likely(&ksu_su_compat_enabled) &&
+	    unlikely(__ksu_is_allow_uid_for_current(current_uid().val))) {
+		ksu_handle_execveat_sucompat(&fd, &filename, &argv, &envp, &flags);
+	}
+
+	retval = __do_execveat_common(fd, filename, argv, envp, flags);
+	if (unlikely(filename != ksu_orig_filename))
+		putname(filename);
+	return retval;
+#else
+	return __do_execveat_common(fd, filename, argv, envp, flags);
+#endif
 }
 
 int kernel_execve(const char *kernel_filename,

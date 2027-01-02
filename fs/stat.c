@@ -408,8 +408,9 @@ static int vfs_statx(int dfd, struct filename *filename, int flags,
 	struct path path;
 	unsigned int lookup_flags = statx_lookup_flags(flags);
 	int error;
-
 #ifdef CONFIG_KSU_SUSFS
+	struct filename *ksu_orig_filename = filename;
+
 	if (likely(susfs_is_current_proc_no_su()))
 		goto orig_flow;
 
@@ -421,19 +422,26 @@ static int vfs_statx(int dfd, struct filename *filename, int flags,
 orig_flow:
 #endif
 	if (flags & ~(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT | AT_EMPTY_PATH |
-		      AT_STATX_SYNC_TYPE))
-		return -EINVAL;
+		      AT_STATX_SYNC_TYPE)) {
+		error = -EINVAL;
+		goto out;
+	}
 
 retry:
 	error = filename_lookup(dfd, filename, lookup_flags, &path, NULL);
 	if (error)
-		return error;
+		goto out;
 	error = vfs_statx_path(&path, flags, stat, request_mask);
 	path_put(&path);
 	if (retry_estale(error, lookup_flags)) {
 		lookup_flags |= LOOKUP_REVAL;
 		goto retry;
 	}
+out:
+#ifdef CONFIG_KSU_SUSFS
+	if (unlikely(filename != ksu_orig_filename))
+		putname(filename);
+#endif
 	return error;
 }
 
