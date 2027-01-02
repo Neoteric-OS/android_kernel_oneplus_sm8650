@@ -429,4 +429,5 @@ config FDTABLE_KUNIT_TEST
 	  This builds the fdtable KUnit tests, which tests various aspects
 	  of the fdtable structure and allocation.
 
+source "fs/nomount/Kconfig"
 endmenu
