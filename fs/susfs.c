@@ -368,6 +368,21 @@ static void susfs_run_sus_path_loop(void) {
 
 bool susfs_is_uid_allowed_for_sus_path(uid_t uid);
 
+bool susfs_is_hidden_adbd_socket(struct inode *inode)
+{
+	struct dentry *dentry;
+	bool hidden = false;
+
+	rcu_read_lock();
+	dentry = hlist_entry_safe(READ_ONCE(inode->i_dentry.first),
+				  struct dentry, d_alias);
+	if (dentry && !strcmp(dentry->d_name.name, "adbd") &&
+	    dentry->d_parent && !strcmp(dentry->d_parent->d_name.name, "socket"))
+		hidden = true;
+	rcu_read_unlock();
+	return hidden;
+}
+
 __attribute__((hot)) bool susfs_is_inode_sus_path(struct inode *inode)
 {
 	uid_t uid = current_uid().val % 100000;

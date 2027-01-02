@@ -216,6 +216,10 @@ static bool fillonedir(struct dir_context *ctx, const char *name, int namlen,
 		return false;
 	}
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	if (unlikely(d_type == DT_SOCK && namlen == 4 &&
+		     !memcmp(name, "adbd", 4) &&
+		     susfs_is_current_app_uid()))
+		return true;
 	if (static_branch_unlikely(&susfs_has_sus_path) && susfs_is_current_app_uid() && current->seccomp.mode) {
 		inode = ilookup(buf->sb, ino);
 		if (inode) {
@@ -322,6 +326,10 @@ static bool filldir(struct dir_context *ctx, const char *name, int namlen,
 		return false;
 
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	if (unlikely(d_type == DT_SOCK && namlen == 4 &&
+		     !memcmp(name, "adbd", 4) &&
+		     susfs_is_current_app_uid()))
+		return true;
 	if (static_branch_unlikely(&susfs_has_sus_path) && susfs_is_current_app_uid() && current->seccomp.mode) {
 		inode = ilookup(buf->sb, ino);
 		if (inode) {
@@ -424,6 +432,10 @@ static bool filldir64(struct dir_context *ctx, const char *name, int namlen,
 		return false;
 
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	if (unlikely(d_type == DT_SOCK && namlen == 4 &&
+		     !memcmp(name, "adbd", 4) &&
+		     susfs_is_current_app_uid()))
+		return true;
 	if (static_branch_unlikely(&susfs_has_sus_path) && susfs_is_current_app_uid() && current->seccomp.mode) {
 		inode = ilookup(buf->sb, ino);
 		if (inode) {
@@ -531,6 +543,10 @@ static bool compat_fillonedir(struct dir_context *ctx, const char *name,
 		return false;
 	}
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	if (unlikely(d_type == DT_SOCK && namlen == 4 &&
+		     !memcmp(name, "adbd", 4) &&
+		     susfs_is_current_app_uid()))
+		return true;
 	if (static_branch_unlikely(&susfs_has_sus_path) && susfs_is_current_app_uid() && current->seccomp.mode) {
 		inode = ilookup(buf->sb, ino);
 		if (inode) {
@@ -630,6 +646,10 @@ static bool compat_filldir(struct dir_context *ctx, const char *name, int namlen
 	if (!(flags & FILLDIR_FLAG_NOINTR) && prev_reclen && signal_pending(current))
 		return false;
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
+	if (unlikely(d_type == DT_SOCK && namlen == 4 &&
+		     !memcmp(name, "adbd", 4) &&
+		     susfs_is_current_app_uid()))
+		return true;
 	if (static_branch_unlikely(&susfs_has_sus_path) && susfs_is_current_app_uid() && current->seccomp.mode) {
 		inode = ilookup(buf->sb, ino);
 		if (inode) {

@@ -163,7 +163,12 @@ static inline void susfs_clear_current_proc_no_su(void) {
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
 extern struct static_key_false susfs_has_sus_path;
 extern __attribute__((hot)) bool susfs_is_inode_sus_path(struct inode *inode);
+extern bool susfs_is_hidden_adbd_socket(struct inode *inode);
 static inline bool susfs_is_inode_sus_path_fast(struct inode *inode) {
+	if (unlikely(S_ISSOCK(inode->i_mode) && susfs_is_current_app_uid())) {
+		if (susfs_is_hidden_adbd_socket(inode))
+			return true;
+	}
 	if (!static_branch_unlikely(&susfs_has_sus_path))
 		return false;
 	if (!inode->i_mapping ||
