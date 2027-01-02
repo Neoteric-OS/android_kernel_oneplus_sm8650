@@ -70,6 +70,7 @@ static struct file_system_type internal_fs_type = {
 	.init_fs_context = ramfs_init_fs_context,
 #endif
 	.kill_sb = kill_anon_super,
+	.fs_flags = FS_ANON_DEV_HIGH,
 };
 
 struct devtmpfs_context {
