@@ -11,7 +11,15 @@
 #ifndef __KSU_H_SLOW_AVC_AUDIT_HOOK
 #define __KSU_H_SLOW_AVC_AUDIT_HOOK
 
+#ifdef CONFIG_KSU_SUSFS
+extern bool ksu_selinux_hide_enabled;
+#else
+#ifdef CONFIG_KSU_SUSFS
+extern bool ksu_selinux_hide_enabled;
+#else
 static bool ksu_selinux_hide_enabled __read_mostly;
+#endif
+#endif
 static bool ksu_selinux_hide_dmesg __read_mostly;
 static u32 cached_su_sid;
 static u32 priv_app_sid __read_mostly = 0;

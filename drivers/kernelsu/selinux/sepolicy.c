@@ -331,6 +331,9 @@ static bool add_rule_raw(struct policydb *db, struct type_datum *src, struct typ
 				return false;
 		}
 
+#ifdef CONFIG_KSU_SUSFS
+		susfs_add_sus_avd_allowed_by_type(src->value, tgt->value, cls->value, node->datum.u.data);
+#endif
 		if (invert) {
 			if (perm)
 				node->datum.u.data &= ~(1U << (perm->value - 1));
@@ -795,6 +798,9 @@ static bool add_type(struct policydb *db, const char *type_name, bool attr)
 				1);
 	}
 
+#ifdef CONFIG_KSU_SUSFS
+	susfs_add_sus_type(type_name, type->value);
+#endif
 	return true;
 
 #elif defined(KSU_TYPE_VAL_TO_STRUCT_ARRAY)

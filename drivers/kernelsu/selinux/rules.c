@@ -290,6 +290,10 @@ void apply_kernelsu_rules()
 	struct selinux_policy *pol, *old_pol;
 	mutex_lock(&selinux_state.policy_mutex);
 	old_pol = rcu_dereference_protected(selinux_state.policy, lockdep_is_held(&selinux_state.policy_mutex));
+	if (!old_pol) {
+		pr_warn("apply_kernelsu_rules: selinux policy not loaded yet\n");
+		goto out_unlock;
+	}
 	pol = ksu_dup_sepolicy(old_pol);
 	if (IS_ERR(pol)) {
 		pr_err("failed to dup selinux_policy: %ld\n", PTR_ERR(pol));
@@ -310,6 +314,9 @@ void apply_kernelsu_rules()
 	ksu_destroy_sepolicy(old_pol);
 
 	reset_avc_cache(pol->latest_granting);
+#ifdef CONFIG_KSU_SUSFS
+	susfs_set_batch_sid();
+#endif
 out_unlock:
 	mutex_unlock(&selinux_state.policy_mutex);
 #else

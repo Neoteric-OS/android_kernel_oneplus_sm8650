@@ -7,7 +7,13 @@
 #define SU_PATH "/system/bin/su"
 #define SH_PATH "/system/bin/sh"
 
+#ifdef CONFIG_KSU_SUSFS
+DEFINE_STATIC_KEY_TRUE(ksu_su_compat_enabled);
+#define KSU_SU_COMPAT_IS_ENABLED() static_branch_likely(&ksu_su_compat_enabled)
+#else
 static bool ksu_su_compat_enabled __read_mostly = true;
+#define KSU_SU_COMPAT_IS_ENABLED() (ksu_su_compat_enabled)
+#endif
 
 static char __user *sh_user_path(void)
 {
@@ -59,7 +65,7 @@ static __always_inline bool is_su_allowed(const void **ptr_to_check)
 	if (!!!static_branch_likely(&ksu_sucompat_key))
 		return false;
 #else
-	if (!ksu_su_compat_enabled)
+	if (!KSU_SU_COMPAT_IS_ENABLED())
 		return false;
 #endif // KSU_CAN_USE_JUMP_LABEL
 #endif
@@ -362,6 +368,7 @@ static __always_inline void ksu_sucompat_user_common(const char __user **filenam
 	return;
 }
 
+#ifndef CONFIG_KSU_SUSFS
 // sys_faccessat
 __sucompat_handler int ksu_handle_faccessat(int *dfd, const char __user **filename_user, int *mode, int *flags)
 {
@@ -375,6 +382,7 @@ __sucompat_handler int ksu_handle_stat(int *dfd, const char __user **filename_us
 	ksu_sucompat_user_common(filename_user, "sys_newfstatat");
 	return 0;
 }
+#endif
 
 // sys_execve, compat_sys_execve
 __sucompat_handler int ksu_handle_sys_execve(const char __user **filename_user, void *argv, void *envp)
@@ -465,6 +473,7 @@ static __always_inline void ksu_sucompat_kernel_execve(int *restrict fd, void **
 	return;
 }
 
+#ifndef CONFIG_KSU_SUSFS
 struct filename; // take note: struct filename *filename, for do_execveat_common / do_execve_common on >= 3.14
 __sucompat_handler int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv, void *envp, int *flags)
 {
@@ -481,6 +490,7 @@ __sucompat_handler int ksu_handle_execveat(int *fd, struct filename **filename_p
 	ksu_sucompat_kernel_execve(fd, (void **)struct_filename, argv, envp, flags, "do_execveat_common");
 	return 0;
 }
+#endif
 
 // take note: char *filename, for do_execve_common on < 3.14
 __sucompat_handler int ksu_legacy_execve_sucompat(const char **filename_ptr, void *argv, void *envp)
@@ -504,7 +514,11 @@ static void ksu_sucompat_enable()
 	ksu_sucompat_enable_branch();
 	syscall_table_sucompat_enable();
 
+#ifdef CONFIG_KSU_SUSFS
+	static_branch_enable(&ksu_su_compat_enabled);
+#else
 	ksu_su_compat_enabled = true;
+#endif
 	pr_info("%s: hooks enabled: exec, faccessat, stat\n", __func__);
 }
 
@@ -514,13 +528,17 @@ static void ksu_sucompat_disable()
 	ksu_sucompat_disable_branch();
 	syscall_table_sucompat_disable();
 
+#ifdef CONFIG_KSU_SUSFS
+	static_branch_disable(&ksu_su_compat_enabled);
+#else
 	ksu_su_compat_enabled = false;
+#endif
 	pr_info("%s: hooks disabled: exec, faccessat, stat\n", __func__);
 }
 
 static int su_compat_feature_get(u64 *value)
 {
-	*value = ksu_su_compat_enabled ? 1 : 0;
+	*value = KSU_SU_COMPAT_IS_ENABLED() ? 1 : 0;
 	return 0;
 }
 
@@ -528,9 +546,9 @@ static int su_compat_feature_set(u64 value)
 {
 	bool enable = value != 0;
 
-	if (enable == ksu_su_compat_enabled) {
+	if (enable == KSU_SU_COMPAT_IS_ENABLED()) {
 		pr_info("su_compat: no need to change\n");
-	return 0;
+		return 0;
 	}
 
 	if (enable) {
@@ -538,8 +556,6 @@ static int su_compat_feature_set(u64 value)
 	} else {
 		ksu_sucompat_disable();
 	}
-
-	ksu_su_compat_enabled = enable;
 	pr_info("su_compat: set to %d\n", enable);
 
 	return 0;

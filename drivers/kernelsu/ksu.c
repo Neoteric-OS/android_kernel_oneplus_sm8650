@@ -19,6 +19,9 @@
 #endif // MODULE
 
 #include "kernel_includes.h"
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs.h>
+#endif
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0) && defined(MODULE)
 #define SAMSUNG_EL2_WORKAROUND
@@ -187,6 +190,9 @@
 #include "selinux/selinux.c"
 #include "selinux/sepolicy.c"
 #include "selinux/rules.c"
+#ifdef CONFIG_KSU_SUSFS
+#include "susfs_integration.c"
+#endif
 
 #ifdef CONFIG_KSU_TAMPER_SYSCALL_TABLE
 #ifdef CONFIG_ARM64
@@ -281,6 +287,9 @@ static int __init kernelsu_init(void)
 	}
 
 	// register features
+#ifdef CONFIG_KSU_SUSFS
+	susfs_init();
+#endif
 	ksu_feature_init();
 	ksu_sucompat_init();
 	ksu_kernel_umount_init();

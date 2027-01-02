@@ -29,7 +29,38 @@
  */
 
 // enabled by default
+#ifdef CONFIG_KSU_SUSFS
+bool ksu_selinux_hide_enabled __read_mostly = true;
+bool ksu_selinux_hide_running __read_mostly = true;
+DEFINE_STATIC_KEY_FALSE(fake_status_initialize_key);
+struct page *fake_status = NULL;
+
+void initialize_fake_status(void)
+{
+	struct page *new_page;
+	struct selinux_kernel_status *status;
+	struct selinux_kernel_status *new_status;
+
+	mutex_lock(&selinux_state.status_lock);
+	if (fake_status)
+		goto out;
+	if (!selinux_state.status_page)
+		goto out;
+	status = page_address(selinux_state.status_page);
+	if (!status->enforcing)
+		goto out;
+	new_page = alloc_page(GFP_KERNEL | __GFP_ZERO);
+	if (!new_page)
+		goto out;
+	new_status = page_address(new_page);
+	memcpy(new_status, status, sizeof(*status));
+	fake_status = new_page;
+out:
+	mutex_unlock(&selinux_state.status_lock);
+}
+#else
 static bool ksu_selinux_hide_enabled __read_mostly = true;
+#endif
 static bool ksu_selinux_hide_dmesg __read_mostly = false;
 static __always_inline bool should_hide_selinux(void)
 {
@@ -385,10 +416,17 @@ static int selinux_hide_feature_set(u64 value)
 
 	pr_info("selinux_hide: set to %d\n", enable);
 
-	if (enable)
+	if (enable) {
 		ksu_selinux_hide_enabled = true;
-	else
+#ifdef CONFIG_KSU_SUSFS
+		ksu_selinux_hide_running = true;
+#endif
+	} else {
 		ksu_selinux_hide_enabled = false;
+#ifdef CONFIG_KSU_SUSFS
+		ksu_selinux_hide_running = false;
+#endif
+	}
 
 	return ret;
 }
@@ -404,8 +442,10 @@ void __init ksu_selinux_hide_init()
 {
 	sh_init_hazptr_slot();
 
+#ifndef CONFIG_KSU_SUSFS
 	// we init this on a kthread
 	kworker_poll(ksu_selinux_hide_init_thread, nullptr, 1000);
+#endif
 
 	if (ksu_register_feature_handler(&selinux_hide_handler)) {
 		pr_err("Failed to register selinux_hide feature handler\n");

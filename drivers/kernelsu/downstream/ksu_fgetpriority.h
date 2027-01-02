@@ -22,6 +22,7 @@ static char bitmap_buf[gp_alloc_size];
 
 // an array of 8 bits
 static uint8_t *gp_package_bitmap __read_mostly = bitmap_buf;
+static DEFINE_STATIC_KEY_FALSE(ksu_fgetpriority_active);
 static_assert(sizeof(*gp_package_bitmap) == 1);
 
 static __always_inline bool gp_test_package_bit(int uid)
@@ -55,9 +56,11 @@ static void gp_set_package_bit(int uid, bool enable)
 	int byte_idx = uid_offset / 8;
 	int bit_idx  = uid_offset % 8;
 	uint8_t mask = 1UL << bit_idx;
-	if (enable)
+	if (enable) {
 		gp_package_bitmap[byte_idx] |= mask;
-	else
+		if (!static_key_enabled(&ksu_fgetpriority_active))
+			static_branch_enable(&ksu_fgetpriority_active);
+	} else
 		gp_package_bitmap[byte_idx] &= ~mask;
 	
 	pr_info("fgetpriority: %d is %s!\n", uid, (enable) ? "set" : "cleared" );
@@ -127,7 +130,8 @@ static __always_inline bool getpriority_should_swap(uid_t who)
 asmlinkage struct user_struct *find_user_pre(kuid_t uid)
 {
 	uid_t invalid = -1;
-	if (getpriority_should_swap(reinterpret_as(uid_t, uid)))
+	if (static_branch_unlikely(&ksu_fgetpriority_active) &&
+	    getpriority_should_swap(reinterpret_as(uid_t, uid)))
 		uid = reinterpret_as(kuid_t, invalid);
 
 	extern typeof(find_user_pre) find_user;

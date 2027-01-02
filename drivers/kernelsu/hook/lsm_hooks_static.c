@@ -219,7 +219,7 @@ static void __init ksu_lsm_hook_init(void)
 	ret = patch_arm64_branches_trampolined(target_callsite, symbol_addr, ksu_inode_rename);
 	pr_info("LSM: security_inode_rename: ret %d \n", ret);
 rename_hook_done:
-
+#ifndef CONFIG_KSU_SUSFS
 	target_callsite = kallsyms_lookup_retry("__sys_setresuid");
 	if (!target_callsite)
 		target_callsite = kallsyms_lookup_retry("__arm64_sys_setresuid");
@@ -246,7 +246,7 @@ rename_hook_done:
 	symbol_addr = kallsyms_lookup_retry("security_setprocattr");
 	ret = patch_arm64_branches_trampolined(target_callsite, symbol_addr, ksu_setprocattr_overloaded);
 	pr_info("LSM: security_setprocattr: ret %d \n", ret);
-
+#endif
 }
 
 // see selinux_hide.c

@@ -18,7 +18,15 @@ static void ksu_init_hook_sel_handle_status_ops_open(void);
 // fwd decl
 static void ksu_decide_inode_setxattr(bool sh_hooked);
 static struct page *ksu_fake_status_page __read_mostly;
+#ifdef CONFIG_KSU_SUSFS
+extern bool ksu_selinux_hide_enabled;
+#else
+#ifdef CONFIG_KSU_SUSFS
+extern bool ksu_selinux_hide_enabled;
+#else
 static bool ksu_selinux_hide_enabled __read_mostly;
+#endif
+#endif
 static bool ksu_selinux_hide_dmesg __read_mostly;
 static __always_inline bool should_hide_selinux(void);
 

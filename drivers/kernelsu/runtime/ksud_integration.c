@@ -321,6 +321,10 @@ static void ksu_install_rc_hook(struct file *file)
 		return;
 	}
 
+	if (!selinux_initialized()) {
+		return;
+	}
+
 	// we only process the first read
 	static bool rc_hooked = false;
 	if (rc_hooked) {
@@ -333,6 +337,9 @@ static void ksu_install_rc_hook(struct file *file)
 	// since we already have domains, selinux is initialized, we can apply rules and shit
 	// https://github.com/LineageOS/android_system_core_old/blob/ecbcdafc3/init/init.cpp#L669
 	pr_info("%s: init.rc second stage, fp: 0x%lx \n", __func__, (uintptr_t)file);
+#ifdef CONFIG_KSU_SUSFS
+	initialize_fake_status();
+#endif
 	apply_kernelsu_rules();
 	cache_sid();
 	setup_ksu_cred();
@@ -665,12 +672,20 @@ close:;	// if this path gets triggerred, it means theres no ksud
 	return 0;
 }
 
+#ifdef CONFIG_KSU_SUSFS
+extern struct static_key_true ksu_is_init_rc_hook_enabled;
+extern struct static_key_true ksu_is_input_hook_enabled;
+#endif
+
 static void stop_init_rc_hook()
 {
 	ksu_vfs_read_hook = false;
 	pr_info("stop vfs_read_hook\n");
 	ksu_disable_vfs_read_branch();
 	ksu_disable_preinit_branch(nullptr);
+#ifdef CONFIG_KSU_SUSFS
+	static_branch_disable(&ksu_is_init_rc_hook_enabled);
+#endif
 
 	kworker_poll(ksu_hook_watchdog, nullptr, 5000);
 }
@@ -680,12 +695,17 @@ static void ksu_stop_input_hook_runtime()
 	if (!ksu_input_hook) { return; }
 	ksu_input_hook = false;
 	pr_info("stop input_hook\n");
-	
+#ifdef CONFIG_KSU_SUSFS
+	static_branch_disable(&ksu_is_input_hook_enabled);
+#else
 	vol_detector_exit();
+#endif
 }
 
 void __init ksu_ksud_init()
 {
+#ifndef CONFIG_KSU_SUSFS
 	vol_detector_init();
+#endif
 }
 
