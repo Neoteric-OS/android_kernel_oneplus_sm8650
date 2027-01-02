@@ -226,7 +226,7 @@ static int idletimer_resume(struct notifier_block *notifier,
 	unsigned long time_diff, now = jiffies;
 	struct idletimer_tg *timer = container_of(notifier,
 						  struct idletimer_tg, pm_nb);
-	if (!timer)
+	if (!timer || (timer->timer_type & XT_IDLETIMER_ALARM))
 		return NOTIFY_DONE;
 
 	switch (pm_event) {
@@ -378,7 +378,7 @@ static int idletimer_tg_create_v1(struct idletimer_tg_info_v1 *info)
 {
 	int ret;
 
-	info->timer = kmalloc_obj(*info->timer);
+	info->timer = kzalloc_obj(*info->timer);
 	if (!info->timer) {
 		ret = -ENOMEM;
 		goto out;
