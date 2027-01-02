@@ -140,12 +140,17 @@ kallsyms()
 		kallsymopt="${kallsymopt} --pc-relative"
 	fi
 
+	if is_enabled CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS; then
+		kallsymopt="${kallsymopt} --ksu-susfs-symbol-hide"
+	fi
+
 	info KSYMS "${2}.S"
 	scripts/kallsyms ${kallsymopt} "${1}" "${2}.bin" > "${2}.S"
 
 	info AS "${2}.o"
 	${CC} ${NOSTDINC_FLAGS} ${LINUXINCLUDE} ${KBUILD_CPPFLAGS} \
 	      ${KBUILD_AFLAGS} ${KBUILD_AFLAGS_KERNEL} -c -o "${2}.o" "${2}.S"
+
 
 	kallsymso_prev="${kallsymso:-}"
 	kallsymso=${2}.o

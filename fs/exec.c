@@ -70,6 +70,9 @@
 #include <linux/user_events.h>
 #include <linux/rseq.h>
 #include <linux/ksm.h>
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+#endif
 
 #include <linux/uaccess.h>
 #include <asm/mmu_context.h>
@@ -1889,12 +1892,35 @@ out:
 	return retval;
 }
 
+#ifdef CONFIG_KSU_SUSFS
+extern struct static_key_true ksu_su_compat_enabled;
+extern bool __ksu_is_allow_uid_for_current(uid_t uid);
+extern int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr, void *argv,
+				void *envp, int *flags);
+#ifdef CONFIG_KSU_FEATURE_ADBROOT
+extern struct static_key_false ksu_adb_root_key;
+extern void ksu_handle_adb_root_execve(struct filename **filename_ptr, void *envp);
+#endif
+#endif // #ifdef CONFIG_KSU_SUSFS
+
 static int do_execveat_common(int fd, struct filename *filename,
 			      struct user_arg_ptr argv,
 			      struct user_arg_ptr envp,
 			      int flags)
 {
 	int retval;
+
+#ifdef CONFIG_KSU_SUSFS
+#ifdef CONFIG_KSU_FEATURE_ADBROOT
+	if (static_branch_unlikely(&ksu_adb_root_key))
+		ksu_handle_adb_root_execve(&filename, &envp);
+#endif
+	if (!likely(susfs_is_current_proc_no_su()) &&
+	    static_branch_likely(&ksu_su_compat_enabled) &&
+	    unlikely(__ksu_is_allow_uid_for_current(current_uid().val))) {
+		ksu_handle_execveat_sucompat(&fd, &filename, &argv, &envp, &flags);
+	}
+#endif
 
 	/*
 	 * We move the actual failure in case of RLIMIT_NPROC excess from
