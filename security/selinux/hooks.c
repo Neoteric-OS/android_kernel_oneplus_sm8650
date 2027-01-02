@@ -4206,13 +4206,14 @@ static int selinux_mmap_backing_file(struct vm_area_struct *vma,
 {
 	unsigned long prot = 0;
 
-	/* translate vma->vm_flags perms into PROT perms */
+	/*
+	 * Caller execute permission was already verified by selinux_mmap_file()
+	 * on user_file; do not require FILE__EXECUTE on the overlayfs mounter.
+	 */
 	if (vma->vm_flags & VM_READ)
 		prot |= PROT_READ;
 	if (vma->vm_flags & VM_WRITE)
 		prot |= PROT_WRITE;
-	if (vma->vm_flags & VM_EXEC)
-		prot |= PROT_EXEC;
 
 	return selinux_mmap_file_common(backing_file, prot,
 					vma->vm_flags & VM_SHARED,
@@ -4286,11 +4287,13 @@ static int selinux_file_mprotect(struct vm_area_struct *vma,
 	if (rc)
 		return rc;
 	if (backing_file) {
-		av = file_map_prot_to_av(prot, shared);
+		unsigned long mounter_prot = prot & ~PROT_EXEC;
+
+		av = file_map_prot_to_av(mounter_prot, shared);
 		rc = backing_mounters_has_perm(file, av);
 		if (rc)
 			return rc;
-		rc = file_map_prot_check(file, prot, shared, true);
+		rc = file_map_prot_check(file, mounter_prot, shared, true);
 		if (rc)
 			return rc;
 	}
